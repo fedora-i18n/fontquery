@@ -280,33 +280,18 @@ class ContainerImage:
 
     def _copy(self, session="", files=[]) -> bool:
         """Copy files into container"""
-        res = subprocess.run(
-            ["podman", "unshare", "podman", "mount", session],
-            capture_output=True,
-            check=False,
-        )
-        if res.returncode != 0:
-            print("** Unable to get a working container's directory", file=sys.stderr)
-            return False
-        mnt = res.stdout.decode("utf-8").rstrip("\r\n")
-        try:
-            cmdline = (
-                ["podman", "unshare", "cp", "-a"]
-                + files
-                + [str(Path(mnt) / "var" / "tmp" / "fontquery")]
-            )
+        for f in files:
+            cmdline = [self.__podman, "cp", f, f"{session}:/var/tmp/fontquery/"]
             if self.__verbose:
-                print("# " + " ".join(cmdline), file=sys.stderr)
-            res = subprocess.run(cmdline, capture_output=True, check=False)
-            if res.returncode != 0:
-                print("** Unable to copy files into a container", file=sys.stderr)
-                return False
-        finally:
-            subprocess.run(
-                ["podman", "unshare", "podman", "umount", session],
+                print("# " + " ".join(cmdline))
+            res = subprocess.run(
+                cmdline,
                 capture_output=True,
                 check=False,
             )
+            if res.returncode != 0:
+                print("** Unable to copy a file into a container", file=sys.stderr)
+                return False
         return True
 
     def update(self, *args, **kwargs) -> bool:
