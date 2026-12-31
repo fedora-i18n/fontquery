@@ -171,14 +171,13 @@ def main():
                          not args.disable_cache and not args.lang)
 
     with args.output:
-        g = htmlformatter.generate_diff(renderer[args.render](), '',
+        output_renderer = renderer[args.render](color=args.output.isatty())
+        g = htmlformatter.generate_diff(output_renderer, '',
                                         json.loads(retval_a),
                                         json.loads(retval_b),
                                         not args.loose_comparison,
                                         args.diff_only)
-        for s in next(g):
-            args.output.write(s)
-        ret = next(g)
+        ret = htmlformatter.write_diff(args.output, g)
     sys.exit(0 if ret else 1)
 
 
