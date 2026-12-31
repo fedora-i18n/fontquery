@@ -31,7 +31,7 @@ import os
 import re
 import sys
 import shutil
-from typing import Any, Dict, Iterator
+from typing import Any, Dict, Iterator, TextIO
 
 # Font family aliases
 FONT_ALIASES = ['sans-serif', 'serif', 'monospace', 'system-ui']
@@ -70,7 +70,8 @@ def get_file_for_alias(value, symbol):
 class DataRenderer:
     """Abstract class for renderer"""
 
-    def __init__(self):
+    def __init__(self, *, color: bool = True):
+        self.color = color
         self.__title = None
         self.__imagetype = None
         self.__imagedifftype = None
@@ -381,6 +382,8 @@ class ColoredText(str):
         return retval
 
     def cstr(self):
+        if not (self.__color or self.__on_color or self.__attrs):
+            return str(self)
         return colored(self.__str__(), self.__color,
                        self.__on_color, self.__attrs)
 
@@ -389,14 +392,14 @@ class TextRenderer(DataRenderer):
     """Render text"""
 
     @classmethod
-    def format_line(cls, column: list[ColoredText]) -> Iterator[str]:
+    def format_line(cls, column: list[ColoredText], *, color: bool = True) -> Iterator[str]:
         ll = []
         retval = ''
         colsize = int(shutil.get_terminal_size().columns / len(column))
         colsize = 15 if colsize <= 15 else colsize
         for i, s in enumerate(column):
             n = len(s)
-            s = s.cstr() + ' '*(colsize-n)
+            s = (s.cstr() if color else str(s)) + ' '*(colsize-n)
             ll.append(s)
             if n >= colsize + 1:
                 yield ' '.join(ll)
@@ -407,12 +410,18 @@ class TextRenderer(DataRenderer):
         if retval.strip():
             yield retval
 
+    def _format_line(self, column):
+        return self.format_line(column, color=self.color)
+
+    def _colored(self, text, color):
+        return colored(text, color) if self.color else text
+
     def __diff__(self, data: dict[str, Any],
                  missing_a: dict[str, Any],
                  missing_b: dict[str, Any],
                  diffdata: dict[str, Any]):
         out = []
-        for s in TextRenderer.format_line([ColoredText('Language',
+        for s in self._format_line([ColoredText('Language',
                                                        attrs=['bold']),
                                            ColoredText('default sans',
                                                        attrs=['bold']),
@@ -431,34 +440,34 @@ class TextRenderer(DataRenderer):
             kk = list(data[k].keys())[0]
             for a in FONT_ALIASES:
                 cols.append(ColoredText(get_family_for_alias(data[k][kk], a)))
-            for s in TextRenderer.format_line(cols):
+            for s in self._format_line(cols):
                 out.append('  ' + s)
         for k in sorted(missing_b.keys()):
             lang = f'{k}({get_lang_for_alias(missing_b[k], "sans-serif")})'
             cols = [ColoredText(lang)]
             for a in FONT_ALIASES:
                 cols.append(ColoredText(get_family_for_alias(missing_b[k], a)))
-            for s in TextRenderer.format_line(cols):
-                out.append(colored('- ' + s, 'red'))
-            for s in TextRenderer.format_line([ColoredText(''),
+            for s in self._format_line(cols):
+                out.append(self._colored('- ' + s, 'red'))
+            for s in self._format_line([ColoredText(''),
                                                ColoredText('N/A'),
                                                ColoredText('N/A'),
                                                ColoredText('N/A'),
                                                ColoredText('N/A')]):
-                out.append(colored('+ ' + s, 'green'))
+                out.append(self._colored('+ ' + s, 'green'))
         for k in sorted(missing_a.keys()):
             lang = f'{k}({get_lang_for_alias(missing_a[k], "sans-serif")})'
             cols = [ColoredText(lang)]
             for a in FONT_ALIASES:
                 cols.append(ColoredText(get_family_for_alias(missing_a[k], a)))
-            for s in TextRenderer.format_line([ColoredText(''),
+            for s in self._format_line([ColoredText(''),
                                                ColoredText('N/A'),
                                                ColoredText('N/A'),
                                                ColoredText('N/A'),
                                                ColoredText('N/A')]):
-                out.append(colored('- ' + s, 'red'))
-            for s in TextRenderer.format_line(cols):
-                out.append(colored('+ ' + s, 'green'))
+                out.append(self._colored('- ' + s, 'red'))
+            for s in self._format_line(cols):
+                out.append(self._colored('+ ' + s, 'green'))
         for k in diffdata.keys():
             lang = ','.join([f'{ls}({get_lang_for_alias(diffdata[k][ls][0], "sans-serif")})'
                              for ls in diffdata[k].keys()])
@@ -477,16 +486,16 @@ class TextRenderer(DataRenderer):
                 else:
                     diffcol.append(ColoredText(get_family_for_alias(vv[1], a), 'green'))
                     origcol.append(ColoredText(get_family_for_alias(vv[0], a), 'red'))
-            for s in TextRenderer.format_line(origcol):
-                out.append(colored('- ', 'red') + s)
-            for s in TextRenderer.format_line(diffcol):
-                out.append(colored('+ ', 'green') + s)
+            for s in self._format_line(origcol):
+                out.append(self._colored('- ', 'red') + s)
+            for s in self._format_line(diffcol):
+                out.append(self._colored('+ ', 'green') + s)
 
         yield '\n'.join(out) + '\n'
 
     def __table__(self, data: dict[str, Any]):
         out = []
-        for s in TextRenderer.format_line([ColoredText('Language',
+        for s in self._format_line([ColoredText('Language',
                                                        attrs=['bold']),
                                            ColoredText('default sans',
                                                        attrs=['bold']),
@@ -511,7 +520,7 @@ class TextRenderer(DataRenderer):
                     cols.append(ColoredText(get_family_for_alias(data[k], kk)))
                 else:
                     cols.append(ColoredText(get_family_for_alias(data[k], kk), 'red'))
-            for s in TextRenderer.format_line(cols):
+            for s in self._format_line(cols):
                 out.append(s)
 
         yield '\n'.join(out) + '\n'
@@ -579,8 +588,8 @@ def generate_table(renderer: DataRenderer, title: str, data: dict[str, Any]) -> 
 
 
 def generate_diff(renderer: DataRenderer, title: str, data: dict[str, Any],
-                  diffdata: dict[str, Any], compare_accurately: bool, diff_only: bool) -> Iterator[str]:
-    """Format difference between two JSONs to HTML."""
+                  diffdata: dict[str, Any], compare_accurately: bool, diff_only: bool) -> Iterator[str | bool]:
+    """Yield each rendered chunk, followed by whether the two inputs match."""
     sorteddata = json2data(data, not compare_accurately, True)
     sorteddiffdata = json2data(diffdata, not compare_accurately, True)
     matched = {}
@@ -613,6 +622,15 @@ def generate_diff(renderer: DataRenderer, title: str, data: dict[str, Any],
     yield not missing_a and not missing_b and not langdiffdata
 
 
+def write_diff(out: TextIO, chunks: Iterator[str | bool]) -> bool:
+    """HTML emits several chunks before the comparison result."""
+    for chunk in chunks:
+        if isinstance(chunk, bool):
+            return chunk
+        out.write(chunk)
+    raise ValueError('Missing comparison result')
+
+
 def run(mode, in1, in2, out, renderer, title):
     data = None
     with in1:
@@ -623,10 +641,8 @@ def run(mode, in1, in2, out, renderer, title):
             with in2:
                 diffdata = json.load(in2)
             with out:
-                g = generate_diff(renderer, title, data, diffdata, True)
-                for s in next(g):
-                    out.write(s)
-                ret = next(g)
+                g = generate_diff(renderer, title or '', data, diffdata, True, False)
+                ret = write_diff(out, g)
         case 'table':
             with out:
                 for s in generate_table(renderer, title, data):
@@ -683,8 +699,8 @@ def main():
         sys.exit(0)
 
     ret = run('table' if args.diff is None else 'diff',
-              args.FILE, args.diff, args.output, renderer[args.render](),
-              args.title)
+              args.FILE, args.diff, args.output,
+              renderer[args.render](color=args.output.isatty()), args.title)
 
     sys.exit(0 if ret else 1)
 
